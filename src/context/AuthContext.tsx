@@ -61,12 +61,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })();
 
     const { data: subscription } = supabase.auth.onAuthStateChange(
-      async (_event, newSession) => {
+      (_event, newSession) => {
         setSession(newSession);
         setLoading(true);
-        await checkAdmin(newSession?.user.id);
-        setLoading(false);
-        setReady(true);
+        // Supabase: never await another Supabase call inside this callback
+        // (it can deadlock). Check admin access right after it returns.
+        setTimeout(async () => {
+          if (!mounted) return;
+          await checkAdmin(newSession?.user.id);
+          setLoading(false);
+          setReady(true);
+        }, 0);
       },
     );
 
@@ -94,7 +99,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await supabase.auth.signOut();
       },
       async refreshAdmin() {
-        await checkAdmin(session?.user.id);
+        // Read the current session: the one in this closure can be stale right after sign-in.
+        const { data } = await supabase.auth.getSession();
+        await checkAdmin(data.session?.user.id);
       },
     }),
     [session, isAdmin, loading, ready],

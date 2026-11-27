@@ -109,17 +109,37 @@ drop policy if exists "appointments_public_insert" on public.appointments;
 drop policy if exists "appointments_admin_read"    on public.appointments;
 drop policy if exists "appointments_admin_write"   on public.appointments;
 drop policy if exists "appointments_anon_check"    on public.appointments;
+drop policy if exists "appointments_admin_delete"  on public.appointments;
 -- Anyone can create a booking
 create policy "appointments_public_insert" on public.appointments
   for insert to anon, authenticated with check (true);
--- Anyone can read minimal fields needed for slot conflict checks
-create policy "appointments_anon_check" on public.appointments
-  for select to anon, authenticated using (true);
+-- Only admins can read appointments (customer names, emails, phones, notes).
+-- The booking calendar gets busy times from get_booked_slots() below instead.
+-- (Re-running this file removes the old public read rule, "appointments_anon_check".)
+create policy "appointments_admin_read" on public.appointments
+  for select to authenticated using (public.is_admin());
 -- Admins can update / delete
 create policy "appointments_admin_write" on public.appointments
   for update to authenticated using (public.is_admin()) with check (public.is_admin());
 create policy "appointments_admin_delete" on public.appointments
   for delete to authenticated using (public.is_admin());
+
+-- ---------- availability without customer data ---------------
+-- Returns only dates, times and status for the booking calendar.
+create or replace function public.get_booked_slots(p_from date, p_to date)
+returns table (appointment_date date, start_time time, end_time time, status text)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select a.appointment_date, a.start_time, a.end_time, a.status
+  from public.appointments a
+  where a.appointment_date between p_from and least(p_to, p_from + 62)
+    and a.status <> 'cancelled';
+$$;
+revoke all on function public.get_booked_slots(date, date) from public;
+grant execute on function public.get_booked_slots(date, date) to anon, authenticated;
 
 -- ---------- business_hours policies --------------------------
 drop policy if exists "hours_public_read"  on public.business_hours;
@@ -170,11 +190,30 @@ insert into public.business_hours (weekday, is_open, start_time, end_time) value
   (6, true,  '09:00', '18:00')
 on conflict (weekday) do nothing;
 
-insert into public.services (name, description, duration_minutes, price, is_active) values
+-- Seed the starter services only once (safe to run this file again).
+insert into public.services (name, description, duration_minutes, price, is_active)
+select * from (values
   ('Signature Haircut', 'Precision cut tailored to your face, hair texture, and lifestyle. Includes consultation, shampoo, and finish.', 45, 45, true),
   ('Skin Fade', 'A razor-clean fade with seamless blending and a sharp, modern silhouette.', 45, 50, true),
   ('Beard Sculpt', 'Hot towel prep, beard shaping with shears and trimmer, finished with conditioning oil.', 30, 30, true),
   ('Cut & Beard', 'A complete reset — full haircut paired with a tailored beard sculpt.', 75, 70, true),
   ('Hot Towel Shave', 'Traditional straight-razor shave with hot towels, pre-shave oil, and aftershave balm.', 45, 55, true),
   ('Heritage Service', 'The full chair experience — cut, beard, hot towel shave, and signature scalp massage.', 90, 95, true)
-on conflict do nothing;
+) as seed (name, description, duration_minutes, price, is_active)
+where not exists (select 1 from public.services);
+
+-- =============================================================
+-- API access (explicit grants). Supabase is making table access opt-in
+-- for new tables; these grants work either way. Row Level Security above
+-- still decides which rows each role can use. Safe to run again.
+-- =============================================================
+revoke all on table public.services, public.appointments, public.business_hours, public.blocked_dates, public.barbershop_settings, public.admin_users from anon, authenticated, service_role;
+grant select on table public.services, public.business_hours, public.blocked_dates, public.barbershop_settings to anon, authenticated;
+-- Visitors can send booking requests but cannot read any booking.
+grant insert on table public.appointments to anon, authenticated;
+grant select, update, delete on table public.appointments to authenticated;
+grant insert, update, delete on table public.services, public.business_hours, public.blocked_dates, public.barbershop_settings to authenticated;
+grant select on table public.admin_users to authenticated;
+grant select, insert, update, delete on table public.services, public.appointments, public.business_hours, public.blocked_dates, public.barbershop_settings, public.admin_users to service_role;
+revoke all on function public.is_admin() from public;
+grant execute on function public.is_admin() to anon, authenticated, service_role;

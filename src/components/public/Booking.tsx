@@ -136,12 +136,15 @@ export const Booking = forwardRef<BookingHandle>(function Booking(_props, ref) {
     let cancelled = false;
     (async () => {
       const dateStr = toDateString(selectedDate);
-      const { data } = await supabase
-        .from("appointments")
-        .select("appointment_date,start_time,end_time,status")
-        .eq("appointment_date", dateStr);
+      // Busy times only (no customer details), from the get_booked_slots
+      // function in supabase/schema.sql. Visitors cannot read bookings.
+      const { data, error } = await supabase.rpc("get_booked_slots", {
+        p_from: dateStr,
+        p_to: dateStr,
+      });
       if (cancelled) return;
-      setAppointments(data ?? []);
+      if (error) console.warn("Could not load booked times:", error.message);
+      setAppointments((data as Appointment[] | null) ?? []);
     })();
     return () => {
       cancelled = true;
@@ -235,17 +238,19 @@ export const Booking = forwardRef<BookingHandle>(function Booking(_props, ref) {
       notes: form.notes.trim() || null,
       status: "pending" as const,
     };
-    const { data, error } = await supabase
-      .from("appointments")
-      .insert(payload)
-      .select()
-      .single();
+    // Insert only: visitors cannot read bookings back (customer data stays
+    // private), so the confirmation is built from the form data below.
+    const { error } = await supabase.from("appointments").insert(payload);
     setSubmitting(false);
     if (error) {
       toast.error("Booking failed", error.message);
       return;
     }
-    setConfirmedAppointment(data as Appointment);
+    setConfirmedAppointment({
+      ...payload,
+      id: `request-${Date.now()}`,
+      created_at: new Date().toISOString(),
+    });
     setStep(3);
     toast.success("Reservation received", "We'll confirm by email shortly.");
   }
