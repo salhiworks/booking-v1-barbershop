@@ -8,8 +8,9 @@ A production-grade barbershop booking website and admin dashboard built with
 - A polished public site (hero, services, about, multi-step booking flow,
   footer) with cinematic, niche-specific imagery.
 - A real booking engine that respects business hours, blocked dates, slot
-  intervals, booking notice, service durations, and existing appointments
-  using a strict overlap rule.
+  intervals, booking notice, service durations, and busy times from
+  `get_booked_slots` using a strict overlap rule (the database re-checks
+  every request and refuses double bookings).
 - A secure admin dashboard powered by Supabase Auth + an `admin_users` allow-
   list (no fake auth, no email-based admin checks).
 - Full CRUD for services, appointments, business hours, blocked dates, and
@@ -26,7 +27,7 @@ npm install
 #    VITE_SUPABASE_ANON_KEY=eyJhbGciOi...
 
 # 3. Run the schema in your Supabase SQL editor
-#    (see supabase/schema.sql — sets up tables, RLS, and seeds defaults)
+#    (see supabase/schema.sql — sets up tables, RLS, booking rules, and seeds defaults)
 
 # 4. Create your first admin
 #    a. Add a user in Supabase Auth → Users

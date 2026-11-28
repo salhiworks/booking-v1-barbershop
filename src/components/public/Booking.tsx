@@ -33,6 +33,7 @@ import {
   toTimeString,
 } from "@/lib/utils";
 import { buildAvailableSlots } from "@/lib/availability";
+import { businessNow } from "@/lib/businessTime";
 import { IMAGES, imageForService } from "@/lib/images";
 import { InlineSpinner } from "@/components/ui/Loader";
 import { useToast } from "@/context/ToastContext";
@@ -58,12 +59,15 @@ export const Booking = forwardRef<BookingHandle>(function Booking(_props, ref) {
   const [blockedDates, setBlockedDates] = useState<BlockedDate[]>([]);
   const [settings, setSettings] = useState<BarbershopSettings | null>(null);
   const [appointments, setAppointments] = useState<
-    Pick<Appointment, "appointment_date" | "start_time" | "end_time" | "status">[]
+    Pick<Appointment, "appointment_date" | "start_time" | "end_time">[]
   >([]);
+  const [busyRefresh, setBusyRefresh] = useState(0);
   const [loadingMeta, setLoadingMeta] = useState(true);
 
   const [selectedService, setSelectedService] = useState<Service | null>(null);
-  const [selectedDate, setSelectedDate] = useState<Date>(addDays(new Date(), 1));
+  const [selectedDate, setSelectedDate] = useState<Date>(() =>
+    addDays(startOfDay(businessNow()), 1),
+  );
   const [selectedSlot, setSelectedSlot] = useState<TimeSlot | null>(null);
 
   const [form, setForm] = useState({
@@ -143,13 +147,20 @@ export const Booking = forwardRef<BookingHandle>(function Booking(_props, ref) {
         p_to: dateStr,
       });
       if (cancelled) return;
-      if (error) console.warn("Could not load booked times:", error.message);
-      setAppointments((data as Appointment[] | null) ?? []);
+      if (error) {
+        // The database still refuses a double booking on insert.
+        console.warn("Could not load booked times:", error.message);
+        setAppointments([]);
+        return;
+      }
+      setAppointments(
+        (data as Pick<Appointment, "appointment_date" | "start_time" | "end_time">[] | null) ?? [],
+      );
     })();
     return () => {
       cancelled = true;
     };
-  }, [selectedDate, step]);
+  }, [selectedDate, step, busyRefresh]);
 
   const slots = useMemo<TimeSlot[]>(() => {
     if (!selectedService || !settings) return [];
@@ -161,6 +172,7 @@ export const Booking = forwardRef<BookingHandle>(function Booking(_props, ref) {
       businessHours,
       blockedDates,
       appointments,
+      now: businessNow(settings.time_zone),
     });
   }, [
     selectedService,
@@ -172,9 +184,9 @@ export const Booking = forwardRef<BookingHandle>(function Booking(_props, ref) {
   ]);
 
   const upcomingDays = useMemo(() => {
-    const today = startOfDay(new Date());
+    const today = startOfDay(businessNow(settings?.time_zone));
     return Array.from({ length: 14 }).map((_, i) => addDays(today, i));
-  }, []);
+  }, [settings?.time_zone]);
 
   function isDateBlocked(d: Date) {
     const ds = toDateString(d);
@@ -243,7 +255,19 @@ export const Booking = forwardRef<BookingHandle>(function Booking(_props, ref) {
     const { error } = await supabase.from("appointments").insert(payload);
     setSubmitting(false);
     if (error) {
-      toast.error("Booking failed", error.message);
+      if (error.code === "23P01") {
+        // Someone took this time a moment ago: refresh busy times and send
+        // the visitor back to time selection. Their details stay filled in.
+        toast.error(
+          "Booking failed",
+          error.message || "That time was just booked. Please choose another time.",
+        );
+        setSelectedSlot(null);
+        setBusyRefresh((n) => n + 1);
+        setStep(1);
+        return;
+      }
+      toast.error("Booking failed", error.message || "Please try again.");
       return;
     }
     setConfirmedAppointment({
@@ -459,7 +483,7 @@ function DateTimeStep({
 
       <div className="mt-6 -mx-1 flex gap-2 overflow-x-auto pb-2 px-1">
         {upcomingDays.map((d) => {
-          const blocked = isBlocked(d) || isBefore(d, startOfDay(new Date()));
+          const blocked = isBlocked(d) || isBefore(d, upcomingDays[0]);
           const active = isSameDay(d, selectedDate);
           return (
             <button

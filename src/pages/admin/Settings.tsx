@@ -66,6 +66,7 @@ export default function SettingsPage() {
         barbershop_address: row.barbershop_address,
         slot_interval_minutes: row.slot_interval_minutes,
         booking_notice_hours: row.booking_notice_hours,
+        time_zone: row.time_zone?.trim() || "America/New_York",
       })
       .eq("id", row.id);
     setSaving(false);
@@ -149,6 +150,14 @@ export default function SettingsPage() {
             onChange={(v) => update("booking_notice_hours", v)}
             hint="Earliest a client can book before a service begins."
           />
+          <Field
+            label="Time Zone"
+            icon={<Timer size={14} />}
+            value={row.time_zone ?? ""}
+            onChange={(v) => update("time_zone", v)}
+            placeholder="America/New_York"
+            hint="IANA time zone, e.g. America/New_York"
+          />
         </div>
 
         <div className="flex justify-end border-t border-cream-100/8 bg-ink-900/40 px-6 py-4">
@@ -210,6 +219,7 @@ function Field({
   onChange,
   placeholder,
   colSpan,
+  hint,
 }: {
   label: string;
   icon: React.ReactNode;
@@ -217,6 +227,7 @@ function Field({
   onChange: (v: string) => void;
   placeholder?: string;
   colSpan?: 2;
+  hint?: string;
 }) {
   return (
     <div className={colSpan === 2 ? "md:col-span-2" : ""}>
@@ -232,6 +243,9 @@ function Field({
           onChange={(e) => onChange(e.target.value)}
         />
       </div>
+      {hint ? (
+        <p className="mt-1.5 text-xs text-cream-100/45">{hint}</p>
+      ) : null}
     </div>
   );
 }

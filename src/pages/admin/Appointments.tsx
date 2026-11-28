@@ -80,7 +80,13 @@ export default function Appointments() {
       .eq("id", id);
     setSavingId(null);
     if (error) {
-      toast.error("Couldn't update status", error.message);
+      // The row keeps its previous status; 23P01 = overlaps another booking.
+      toast.error(
+        "Couldn't update status",
+        error.code === "23P01"
+          ? "This time overlaps another booking."
+          : error.message,
+      );
       return;
     }
     toast.success("Appointment updated", `Marked as ${status}`);

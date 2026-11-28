@@ -8,10 +8,13 @@ interface BuildSlotsArgs {
   bookingNoticeHours: number;
   businessHours: BusinessHour[];
   blockedDates: BlockedDate[];
+  // Busy times from get_booked_slots (pending and confirmed only).
   appointments: Pick<
     Appointment,
-    "appointment_date" | "start_time" | "end_time" | "status"
+    "appointment_date" | "start_time" | "end_time"
   >[];
+  // The business's wall-clock "now" (see lib/businessTime.ts).
+  now?: Date;
 }
 
 /**
@@ -26,6 +29,7 @@ export function buildAvailableSlots({
   businessHours,
   blockedDates,
   appointments,
+  now = new Date(),
 }: BuildSlotsArgs): TimeSlot[] {
   if (!serviceDurationMinutes || !slotIntervalMinutes) return [];
 
@@ -41,19 +45,16 @@ export function buildAvailableSlots({
   const dayStart = combineDateAndTime(dateStr, day.start_time);
   const dayEnd = combineDateAndTime(dateStr, day.end_time);
 
-  // Existing booked intervals (skip cancelled).
+  // Busy intervals (get_booked_slots never returns cancelled rows).
   const taken = appointments
-    .filter(
-      (a) =>
-        a.appointment_date === dateStr && a.status !== "cancelled",
-    )
+    .filter((a) => a.appointment_date === dateStr)
     .map((a) => ({
       start: combineDateAndTime(dateStr, a.start_time),
       end: combineDateAndTime(dateStr, a.end_time),
     }));
 
   const noticeCutoff = new Date(
-    Date.now() + bookingNoticeHours * 60 * 60 * 1000,
+    now.getTime() + bookingNoticeHours * 60 * 60 * 1000,
   );
 
   const slots: TimeSlot[] = [];

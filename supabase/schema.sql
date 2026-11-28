@@ -3,217 +3,398 @@
 -- Run inside the Supabase SQL Editor.
 -- =============================================================
 
-create extension if not exists "pgcrypto";
-
--- ----------- services ----------------------------------------
-create table if not exists public.services (
+create table services (
   id uuid primary key default gen_random_uuid(),
   name text not null,
   description text,
-  duration_minutes integer not null default 30,
-  price numeric(10,2) not null default 0,
+  duration_minutes integer not null check (duration_minutes > 0),
+  price numeric(10,2),
   is_active boolean not null default true,
-  created_at timestamptz not null default now()
+  created_at timestamp with time zone default now()
 );
 
--- ----------- appointments ------------------------------------
-create table if not exists public.appointments (
+create table appointments (
   id uuid primary key default gen_random_uuid(),
   full_name text not null,
   email text not null,
   phone text not null,
-  service_id uuid references public.services(id) on delete set null,
+  service_id uuid not null references services(id) on delete restrict,
   appointment_date date not null,
   start_time time not null,
   end_time time not null,
-  status text not null default 'pending',
+  status text not null default 'pending' check (status in ('pending', 'confirmed', 'cancelled', 'completed')),
   notes text,
-  created_at timestamptz not null default now()
+  created_at timestamp with time zone default now(),
+  constraint appointments_valid_times check (end_time > start_time),
+  constraint appointments_valid_lengths check (char_length(full_name) between 1 and 100 and char_length(email) <= 254 and char_length(phone) <= 40 and char_length(coalesce(notes, '')) <= 1000),
+  constraint appointments_no_overlap exclude using gist (tsrange(appointment_date + start_time, appointment_date + end_time) with &&) where (status in ('pending', 'confirmed'))
 );
 
-create index if not exists appointments_date_idx
-  on public.appointments(appointment_date);
-
--- ----------- business_hours ----------------------------------
-create table if not exists public.business_hours (
+create table business_hours (
   id uuid primary key default gen_random_uuid(),
-  weekday integer not null unique check (weekday between 0 and 6),
+  weekday integer not null check (weekday between 0 and 6),
   is_open boolean not null default true,
-  start_time time not null default '09:00',
-  end_time time not null default '19:00'
+  start_time time,
+  end_time time
 );
 
--- ----------- blocked_dates -----------------------------------
-create table if not exists public.blocked_dates (
+create table blocked_dates (
   id uuid primary key default gen_random_uuid(),
   blocked_date date not null unique,
   reason text,
-  created_at timestamptz not null default now()
+  created_at timestamp with time zone default now()
 );
 
--- ----------- barbershop_settings -----------------------------
-create table if not exists public.barbershop_settings (
+create table barbershop_settings (
   id uuid primary key default gen_random_uuid(),
-  barbershop_name text not null default 'Shears & Steel',
+  barbershop_name text not null default 'Luxe Barber Studio',
   barbershop_email text,
   barbershop_phone text,
   barbershop_address text,
   slot_interval_minutes integer not null default 30,
   booking_notice_hours integer not null default 2,
-  created_at timestamptz not null default now()
+  time_zone text not null default 'America/New_York',
+  created_at timestamp with time zone default now()
 );
 
--- ----------- admin_users -------------------------------------
-create table if not exists public.admin_users (
+create table admin_users (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null unique references auth.users(id) on delete cascade,
-  created_at timestamptz not null default now()
+  created_at timestamp with time zone default now()
 );
 
--- =============================================================
--- Row Level Security
--- =============================================================
-alter table public.services enable row level security;
-alter table public.appointments enable row level security;
-alter table public.business_hours enable row level security;
-alter table public.blocked_dates enable row level security;
-alter table public.barbershop_settings enable row level security;
-alter table public.admin_users enable row level security;
+insert into services (name, description, duration_minutes, price)
+values
+  ('Classic Haircut', 'A clean, tailored haircut finished with professional styling.', 45, 35),
+  ('Skin Fade', 'Sharp fade with detailed blending and a polished finish.', 60, 45),
+  ('Beard Trim', 'Beard shaping, trimming, and line-up for a clean look.', 30, 25),
+  ('Haircut & Beard', 'Complete grooming package with haircut, beard trim, and styling.', 75, 65),
+  ('Hot Towel Shave', 'Traditional straight razor shave with hot towel treatment.', 45, 40),
+  ('Kids Haircut', 'Simple and clean haircut for younger clients.', 30, 25);
 
--- helper: is the caller an admin?
-create or replace function public.is_admin()
-returns boolean
-language sql
-stable
+insert into business_hours (weekday, is_open, start_time, end_time)
+values
+  (0, false, null, null),
+  (1, true, '09:00', '18:00'),
+  (2, true, '09:00', '18:00'),
+  (3, true, '09:00', '18:00'),
+  (4, true, '09:00', '18:00'),
+  (5, true, '09:00', '19:00'),
+  (6, true, '10:00', '17:00');
+
+insert into barbershop_settings (barbershop_name, barbershop_email, barbershop_phone, barbershop_address, slot_interval_minutes, booking_notice_hours)
+values
+  ('Luxe Barber Studio', 'hello@luxebarber.com', '+1 555 345 7890', '128 Brooklyn Avenue, New York, NY', 30, 2);
+
+alter table admin_users enable row level security;
+alter table services enable row level security;
+alter table appointments enable row level security;
+alter table business_hours enable row level security;
+alter table blocked_dates enable row level security;
+alter table barbershop_settings enable row level security;
+
+create policy "Anyone can read active services"
+on services
+for select
+to anon, authenticated
+using (is_active = true);
+
+create policy "Admins can manage services"
+on services
+for all
+to authenticated
+using (
+  exists (
+    select 1
+    from admin_users
+    where admin_users.user_id = auth.uid()
+  )
+)
+with check (
+  exists (
+    select 1
+    from admin_users
+    where admin_users.user_id = auth.uid()
+  )
+);
+
+create policy "Anyone can create appointments"
+on appointments
+for insert
+to anon, authenticated
+with check (true);
+
+create policy "Admins can read appointments"
+on appointments
+for select
+to authenticated
+using (
+  exists (
+    select 1
+    from admin_users
+    where admin_users.user_id = auth.uid()
+  )
+);
+
+create policy "Admins can update appointments"
+on appointments
+for update
+to authenticated
+using (
+  exists (
+    select 1
+    from admin_users
+    where admin_users.user_id = auth.uid()
+  )
+)
+with check (
+  exists (
+    select 1
+    from admin_users
+    where admin_users.user_id = auth.uid()
+  )
+);
+
+create policy "Anyone can read business hours"
+on business_hours
+for select
+to anon, authenticated
+using (true);
+
+create policy "Admins can manage business hours"
+on business_hours
+for all
+to authenticated
+using (
+  exists (
+    select 1
+    from admin_users
+    where admin_users.user_id = auth.uid()
+  )
+)
+with check (
+  exists (
+    select 1
+    from admin_users
+    where admin_users.user_id = auth.uid()
+  )
+);
+
+create policy "Anyone can read blocked dates"
+on blocked_dates
+for select
+to anon, authenticated
+using (true);
+
+create policy "Admins can manage blocked dates"
+on blocked_dates
+for all
+to authenticated
+using (
+  exists (
+    select 1
+    from admin_users
+    where admin_users.user_id = auth.uid()
+  )
+)
+with check (
+  exists (
+    select 1
+    from admin_users
+    where admin_users.user_id = auth.uid()
+  )
+);
+
+create policy "Anyone can read barbershop settings"
+on barbershop_settings
+for select
+to anon, authenticated
+using (true);
+
+create policy "Admins can manage barbershop settings"
+on barbershop_settings
+for all
+to authenticated
+using (
+  exists (
+    select 1
+    from admin_users
+    where admin_users.user_id = auth.uid()
+  )
+)
+with check (
+  exists (
+    select 1
+    from admin_users
+    where admin_users.user_id = auth.uid()
+  )
+);
+
+create policy "Users can read their own admin row"
+on admin_users
+for select
+to authenticated
+using (auth.uid() = user_id);
+
+insert into admin_users (user_id) values ('PASTE_YOUR_AUTH_USER_ID_HERE');
+
+-- API access: lets the website use these tables (Supabase is making this opt-in for new tables).
+-- Row Level Security above still decides which rows each role can use.
+revoke all on table public.services, public.appointments, public.business_hours, public.blocked_dates, public.barbershop_settings, public.admin_users from anon, authenticated, service_role;
+grant select on table public.services, public.business_hours, public.blocked_dates, public.barbershop_settings to anon, authenticated;
+-- Visitors can send booking requests but cannot read any booking (busy times come from get_booked_slots below).
+grant insert on table public.appointments to anon;
+grant select, insert, update on table public.appointments to authenticated;
+grant insert, update, delete on table public.services, public.business_hours, public.blocked_dates, public.barbershop_settings to authenticated;
+grant select on table public.admin_users to authenticated;
+grant select, insert, update, delete on table public.services, public.appointments, public.business_hours, public.blocked_dates, public.barbershop_settings, public.admin_users to service_role;
+
+-- Booking rules: the database checks every booking request and refuses double bookings.
+-- Visitors see only busy times (never names, emails or phone numbers) through get_booked_slots.
+create schema if not exists private;
+revoke all on schema private from public;
+grant usage on schema private to anon, authenticated, service_role;
+
+create or replace function private.check_appointment()
+returns trigger
+language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
-  select exists (
-    select 1 from public.admin_users a
-    where a.user_id = auth.uid()
-  );
+declare
+  is_admin boolean;
+  duration integer;
+  settings record;
+  local_now timestamp;
+begin
+  -- The owner (admin dashboard, SQL Editor, Edge Functions) may book outside opening hours.
+  is_admin := coalesce(current_setting('role', true), 'none') not in ('anon', 'authenticated')
+    or exists (select 1 from public.admin_users u where u.user_id = auth.uid());
+  if not is_admin then
+    -- Visitors cannot choose the status, the end time or the creation time.
+    new.status := 'pending';
+    new.created_at := now();
+    new.full_name := btrim(new.full_name);
+    new.email := lower(btrim(new.email));
+    new.phone := btrim(new.phone);
+    new.notes := nullif(btrim(new.notes), '');
+    if char_length(new.full_name) not between 2 and 100 or new.full_name ~ '[<>]|://' then
+      raise exception 'Please enter your full name.';
+    end if;
+    if char_length(new.email) > 254 or new.email !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' then
+      raise exception 'Please enter a valid email address.';
+    end if;
+    if new.phone !~ '^[0-9+(). -]+$' or char_length(regexp_replace(new.phone, '[^0-9]', '', 'g')) not between 7 and 15 then
+      raise exception 'Please enter a valid phone number.';
+    end if;
+    if char_length(coalesce(new.notes, '')) > 1000 then
+      raise exception 'Please keep your message under 1000 characters.';
+    end if;
+    select s.duration_minutes into duration from public.services s where s.id = new.service_id and s.is_active;
+    if duration is null then
+      raise exception 'This service is not available for booking.';
+    end if;
+    new.end_time := new.start_time + make_interval(mins => duration);
+    select * into settings from public.barbershop_settings order by created_at limit 1;
+    begin
+      local_now := now() at time zone coalesce(settings.time_zone, 'UTC');
+    exception when others then
+      local_now := now() at time zone 'UTC';
+    end;
+    if new.end_time <= new.start_time then
+      raise exception 'This time is outside opening hours.';
+    end if;
+    if new.appointment_date + new.start_time < local_now + make_interval(hours => coalesce(settings.booking_notice_hours, 0)) then
+      raise exception 'This time is too soon to book. Please choose a later time.';
+    end if;
+    if new.appointment_date > local_now::date + 365 then
+      raise exception 'Please choose a date within the next 12 months.';
+    end if;
+    if exists (select 1 from public.blocked_dates b where b.blocked_date = new.appointment_date) then
+      raise exception 'This date is not available. Please choose another date.';
+    end if;
+    if not exists (
+      select 1 from public.business_hours h
+      where h.weekday = extract(dow from new.appointment_date)
+        and h.is_open and h.start_time is not null and h.end_time is not null
+        and new.start_time >= h.start_time and new.end_time <= h.end_time
+    ) then
+      raise exception 'This time is outside opening hours.';
+    end if;
+    -- Simple abuse limits (change the numbers if your business needs more).
+    if (select count(*) from public.appointments x
+        where x.status = 'pending' and x.created_at > now() - interval '1 day'
+          and (lower(x.email) = new.email or x.phone = new.phone)) >= 3 then
+      raise exception 'You already have pending requests. We will contact you soon.';
+    end if;
+    if (select count(*) from public.appointments x
+        where x.status = 'pending' and x.created_at > now() - interval '1 hour') >= 30 then
+      raise exception 'We are receiving many requests right now. Please try again later.';
+    end if;
+  end if;
+  if new.end_time <= new.start_time then
+    raise exception 'The end time must be after the start time.';
+  end if;
+  -- No double bookings: pending and confirmed appointments may not overlap (cancelled ones free the time).
+  if new.status in ('pending', 'confirmed') and exists (
+    select 1 from public.appointments a
+    where a.id <> new.id and a.status in ('pending', 'confirmed')
+      and a.appointment_date = new.appointment_date
+      and a.start_time < new.end_time and a.end_time > new.start_time
+  ) then
+    raise exception 'That time is no longer available. Please choose another time.' using errcode = '23P01';
+  end if;
+  return new;
+end;
 $$;
 
--- ---------- services policies --------------------------------
-drop policy if exists "services_public_read"      on public.services;
-drop policy if exists "services_admin_write"      on public.services;
-create policy "services_public_read" on public.services
-  for select to anon, authenticated using (true);
-create policy "services_admin_write" on public.services
-  for all to authenticated
-  using (public.is_admin())
-  with check (public.is_admin());
+revoke all on function private.check_appointment() from public, anon, authenticated;
+create or replace trigger check_appointment
+before insert or update on public.appointments
+for each row execute function private.check_appointment();
 
--- ---------- appointments policies ----------------------------
-drop policy if exists "appointments_public_insert" on public.appointments;
-drop policy if exists "appointments_admin_read"    on public.appointments;
-drop policy if exists "appointments_admin_write"   on public.appointments;
-drop policy if exists "appointments_anon_check"    on public.appointments;
-drop policy if exists "appointments_admin_delete"  on public.appointments;
--- Anyone can create a booking
-create policy "appointments_public_insert" on public.appointments
-  for insert to anon, authenticated with check (true);
--- Only admins can read appointments (customer names, emails, phones, notes).
--- The booking calendar gets busy times from get_booked_slots() below instead.
--- (Re-running this file removes the old public read rule, "appointments_anon_check".)
-create policy "appointments_admin_read" on public.appointments
-  for select to authenticated using (public.is_admin());
--- Admins can update / delete
-create policy "appointments_admin_write" on public.appointments
-  for update to authenticated using (public.is_admin()) with check (public.is_admin());
-create policy "appointments_admin_delete" on public.appointments
-  for delete to authenticated using (public.is_admin());
-
--- ---------- availability without customer data ---------------
--- Returns only dates, times and status for the booking calendar.
-create or replace function public.get_booked_slots(p_from date, p_to date)
-returns table (appointment_date date, start_time time, end_time time, status text)
+create or replace function private.booked_slots(p_from date, p_to date)
+returns table (appointment_date date, start_time time, end_time time)
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select a.appointment_date, a.start_time, a.end_time, a.status
+  select a.appointment_date, a.start_time, a.end_time
   from public.appointments a
-  where a.appointment_date between p_from and least(p_to, p_from + 62)
-    and a.status <> 'cancelled';
+  where a.status in ('pending', 'confirmed')
+    and a.appointment_date between p_from and least(p_to, p_from + 62)
+  order by 1, 2;
 $$;
+
+create or replace function public.get_booked_slots(p_from date, p_to date)
+returns table (appointment_date date, start_time time, end_time time)
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select * from private.booked_slots(p_from, p_to);
+$$;
+
+revoke all on function private.booked_slots(date, date) from public;
 revoke all on function public.get_booked_slots(date, date) from public;
-grant execute on function public.get_booked_slots(date, date) to anon, authenticated;
+grant execute on function private.booked_slots(date, date) to anon, authenticated, service_role;
+grant execute on function public.get_booked_slots(date, date) to anon, authenticated, service_role;
 
--- ---------- business_hours policies --------------------------
-drop policy if exists "hours_public_read"  on public.business_hours;
-drop policy if exists "hours_admin_write"  on public.business_hours;
-create policy "hours_public_read" on public.business_hours
-  for select to anon, authenticated using (true);
-create policy "hours_admin_write" on public.business_hours
-  for all to authenticated
-  using (public.is_admin()) with check (public.is_admin());
+create index if not exists appointments_date_idx on public.appointments (appointment_date);
 
--- ---------- blocked_dates policies ---------------------------
-drop policy if exists "blocked_public_read" on public.blocked_dates;
-drop policy if exists "blocked_admin_write" on public.blocked_dates;
-create policy "blocked_public_read" on public.blocked_dates
-  for select to anon, authenticated using (true);
-create policy "blocked_admin_write" on public.blocked_dates
-  for all to authenticated
-  using (public.is_admin()) with check (public.is_admin());
-
--- ---------- barbershop_settings policies ---------------------
-drop policy if exists "settings_public_read" on public.barbershop_settings;
-drop policy if exists "settings_admin_write" on public.barbershop_settings;
-create policy "settings_public_read" on public.barbershop_settings
-  for select to anon, authenticated using (true);
-create policy "settings_admin_write" on public.barbershop_settings
-  for all to authenticated
-  using (public.is_admin()) with check (public.is_admin());
-
--- ---------- admin_users policies -----------------------------
-drop policy if exists "admin_users_self_read" on public.admin_users;
-create policy "admin_users_self_read" on public.admin_users
-  for select to authenticated using (user_id = auth.uid() or public.is_admin());
-
--- =============================================================
--- Seed data
--- =============================================================
-insert into public.barbershop_settings (barbershop_name, barbershop_email, barbershop_phone, barbershop_address, slot_interval_minutes, booking_notice_hours)
-select 'Shears & Steel', 'hello@shearsandsteel.co', '+1 (555) 014-2255', '128 Oak Street, Brooklyn, NY 11201', 30, 2
-where not exists (select 1 from public.barbershop_settings);
-
-insert into public.business_hours (weekday, is_open, start_time, end_time) values
-  (0, false, '10:00', '17:00'),
-  (1, true,  '09:00', '19:00'),
-  (2, true,  '09:00', '19:00'),
-  (3, true,  '09:00', '20:00'),
-  (4, true,  '09:00', '20:00'),
-  (5, true,  '09:00', '20:00'),
-  (6, true,  '09:00', '18:00')
-on conflict (weekday) do nothing;
-
--- Seed the starter services only once (safe to run this file again).
-insert into public.services (name, description, duration_minutes, price, is_active)
-select * from (values
-  ('Signature Haircut', 'Precision cut tailored to your face, hair texture, and lifestyle. Includes consultation, shampoo, and finish.', 45, 45, true),
-  ('Skin Fade', 'A razor-clean fade with seamless blending and a sharp, modern silhouette.', 45, 50, true),
-  ('Beard Sculpt', 'Hot towel prep, beard shaping with shears and trimmer, finished with conditioning oil.', 30, 30, true),
-  ('Cut & Beard', 'A complete reset — full haircut paired with a tailored beard sculpt.', 75, 70, true),
-  ('Hot Towel Shave', 'Traditional straight-razor shave with hot towels, pre-shave oil, and aftershave balm.', 45, 55, true),
-  ('Heritage Service', 'The full chair experience — cut, beard, hot towel shave, and signature scalp massage.', 90, 95, true)
-) as seed (name, description, duration_minutes, price, is_active)
-where not exists (select 1 from public.services);
-
--- =============================================================
--- API access (explicit grants). Supabase is making table access opt-in
--- for new tables; these grants work either way. Row Level Security above
--- still decides which rows each role can use. Safe to run again.
--- =============================================================
-revoke all on table public.services, public.appointments, public.business_hours, public.blocked_dates, public.barbershop_settings, public.admin_users from anon, authenticated, service_role;
-grant select on table public.services, public.business_hours, public.blocked_dates, public.barbershop_settings to anon, authenticated;
--- Visitors can send booking requests but cannot read any booking.
-grant insert on table public.appointments to anon, authenticated;
-grant select, update, delete on table public.appointments to authenticated;
-grant insert, update, delete on table public.services, public.business_hours, public.blocked_dates, public.barbershop_settings to authenticated;
-grant select on table public.admin_users to authenticated;
-grant select, insert, update, delete on table public.services, public.appointments, public.business_hours, public.blocked_dates, public.barbershop_settings, public.admin_users to service_role;
-revoke all on function public.is_admin() from public;
-grant execute on function public.is_admin() to anon, authenticated, service_role;
+-- Template extra: the admin dashboard's Delete button removes an appointment.
+-- Admins only; visitors still cannot read, change or delete any booking.
+create policy "Admins can delete appointments"
+on appointments
+for delete
+to authenticated
+using (
+  exists (
+    select 1
+    from admin_users
+    where admin_users.user_id = auth.uid()
+  )
+);
+grant delete on table public.appointments to authenticated;
