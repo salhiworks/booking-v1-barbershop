@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Save, Building2, Mail, MapPin, Phone, Timer } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { timeZoneOptions } from "@/lib/businessTime";
 import type { BarbershopSettings } from "@/lib/types";
 import { useToast } from "@/context/ToastContext";
 import { FullScreenLoader, InlineSpinner } from "@/components/ui/Loader";
@@ -66,7 +67,7 @@ export default function SettingsPage() {
         barbershop_address: row.barbershop_address,
         slot_interval_minutes: row.slot_interval_minutes,
         booking_notice_hours: row.booking_notice_hours,
-        time_zone: row.time_zone?.trim() || "America/New_York",
+        time_zone: row.time_zone,
       })
       .eq("id", row.id);
     setSaving(false);
@@ -150,14 +151,28 @@ export default function SettingsPage() {
             onChange={(v) => update("booking_notice_hours", v)}
             hint="Earliest a client can book before a service begins."
           />
-          <Field
-            label="Time Zone"
-            icon={<Timer size={14} />}
-            value={row.time_zone ?? ""}
-            onChange={(v) => update("time_zone", v)}
-            placeholder="America/New_York"
-            hint="IANA time zone, e.g. America/New_York"
-          />
+          <div>
+            <label className="label">Time Zone</label>
+            <div className="relative">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-cream-100/40">
+                <Timer size={14} />
+              </span>
+              <select
+                className="input pl-9"
+                value={row.time_zone ?? ""}
+                onChange={(e) => update("time_zone", e.target.value)}
+              >
+                {timeZoneOptions(row.time_zone).map((zone) => (
+                  <option key={zone} value={zone}>
+                    {zone}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p className="mt-1.5 text-xs text-cream-100/45">
+              Bookings, availability and booking notice use this time zone.
+            </p>
+          </div>
         </div>
 
         <div className="flex justify-end border-t border-cream-100/8 bg-ink-900/40 px-6 py-4">

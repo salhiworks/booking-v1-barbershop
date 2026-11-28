@@ -16,7 +16,7 @@ import {
   Scissors,
   User,
 } from "lucide-react";
-import { addDays, format, isSameDay, isBefore, startOfDay } from "date-fns";
+import { addDays, format, isSameDay, isBefore } from "date-fns";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import type {
   Appointment,
@@ -33,7 +33,13 @@ import {
   toTimeString,
 } from "@/lib/utils";
 import { buildAvailableSlots } from "@/lib/availability";
-import { businessNow } from "@/lib/businessTime";
+import {
+  DEFAULT_TIME_ZONE,
+  businessNow,
+  businessToday,
+  parseDateKey,
+  resolveTimeZone,
+} from "@/lib/businessTime";
 import { IMAGES, imageForService } from "@/lib/images";
 import { InlineSpinner } from "@/components/ui/Loader";
 import { useToast } from "@/context/ToastContext";
@@ -62,11 +68,17 @@ export const Booking = forwardRef<BookingHandle>(function Booking(_props, ref) {
     Pick<Appointment, "appointment_date" | "start_time" | "end_time">[]
   >([]);
   const [busyRefresh, setBusyRefresh] = useState(0);
+  // "ready" only once busy times have loaded: an error never means "all free".
+  const [busyState, setBusyState] = useState<
+    "loading" | "ready" | "missing" | "error"
+  >(isSupabaseConfigured ? "loading" : "ready");
   const [loadingMeta, setLoadingMeta] = useState(true);
+  const [metaError, setMetaError] = useState(false);
+  const [metaReload, setMetaReload] = useState(0);
 
   const [selectedService, setSelectedService] = useState<Service | null>(null);
   const [selectedDate, setSelectedDate] = useState<Date>(() =>
-    addDays(startOfDay(businessNow()), 1),
+    addDays(businessToday(DEFAULT_TIME_ZONE), 1),
   );
   const [selectedSlot, setSelectedSlot] = useState<TimeSlot | null>(null);
 
@@ -105,6 +117,8 @@ export const Booking = forwardRef<BookingHandle>(function Booking(_props, ref) {
       return;
     }
     let cancelled = false;
+    setLoadingMeta(true);
+    setMetaError(false);
     (async () => {
       const [servicesRes, hoursRes, blockedRes, settingsRes] =
         await Promise.all([
@@ -123,21 +137,38 @@ export const Booking = forwardRef<BookingHandle>(function Booking(_props, ref) {
             .maybeSingle(),
         ]);
       if (cancelled) return;
+      if (
+        servicesRes.error ||
+        hoursRes.error ||
+        blockedRes.error ||
+        settingsRes.error
+      ) {
+        // Never fall back to demo data on a live site.
+        setMetaError(true);
+        setLoadingMeta(false);
+        return;
+      }
       setServices(servicesRes.data ?? []);
       setBusinessHours(hoursRes.data ?? []);
       setBlockedDates(blockedRes.data ?? []);
       setSettings(settingsRes.data ?? null);
+      const zone = resolveTimeZone(settingsRes.data);
+      if (zone) setSelectedDate(addDays(businessToday(zone), 1));
       setLoadingMeta(false);
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [metaReload]);
+
+  // The business's time zone (null = booking shows a setup message).
+  const timeZone = loadingMeta || metaError ? null : resolveTimeZone(settings);
 
   // Refresh appointments when the date changes
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     let cancelled = false;
+    setBusyState("loading");
     (async () => {
       const dateStr = toDateString(selectedDate);
       // Busy times only (no customer details), from the get_booked_slots
@@ -148,14 +179,19 @@ export const Booking = forwardRef<BookingHandle>(function Booking(_props, ref) {
       });
       if (cancelled) return;
       if (error) {
-        // The database still refuses a double booking on insert.
-        console.warn("Could not load booked times:", error.message);
+        // Never show "all free" when busy times are unknown.
         setAppointments([]);
+        setBusyState(
+          error.code === "PGRST202" || error.code === "42883"
+            ? "missing"
+            : "error",
+        );
         return;
       }
       setAppointments(
         (data as Pick<Appointment, "appointment_date" | "start_time" | "end_time">[] | null) ?? [],
       );
+      setBusyState("ready");
     })();
     return () => {
       cancelled = true;
@@ -163,7 +199,7 @@ export const Booking = forwardRef<BookingHandle>(function Booking(_props, ref) {
   }, [selectedDate, step, busyRefresh]);
 
   const slots = useMemo<TimeSlot[]>(() => {
-    if (!selectedService || !settings) return [];
+    if (!selectedService || !settings || !timeZone) return [];
     return buildAvailableSlots({
       date: selectedDate,
       serviceDurationMinutes: selectedService.duration_minutes,
@@ -172,11 +208,12 @@ export const Booking = forwardRef<BookingHandle>(function Booking(_props, ref) {
       businessHours,
       blockedDates,
       appointments,
-      now: businessNow(settings.time_zone),
+      now: businessNow(timeZone),
     });
   }, [
     selectedService,
     settings,
+    timeZone,
     selectedDate,
     businessHours,
     blockedDates,
@@ -184,9 +221,35 @@ export const Booking = forwardRef<BookingHandle>(function Booking(_props, ref) {
   ]);
 
   const upcomingDays = useMemo(() => {
-    const today = startOfDay(businessNow(settings?.time_zone));
+    const today = businessToday(timeZone ?? DEFAULT_TIME_ZONE);
     return Array.from({ length: 14 }).map((_, i) => addDays(today, i));
-  }, [settings?.time_zone]);
+  }, [timeZone]);
+
+  // Shown instead of the time slots when they can't be trusted.
+  const slotsNotice = !timeZone ? (
+    <BookingNotice
+      title="Online booking isn't set up yet."
+      detail={
+        settings?.time_zone === undefined
+          ? "Site owner: run the Full Setup SQL from the guide in the Supabase SQL Editor."
+          : "Site owner: choose your business time zone in the dashboard Settings."
+      }
+    />
+  ) : busyState === "missing" ? (
+    <BookingNotice
+      title="Online booking isn't set up yet."
+      detail="Site owner: run the Full Setup SQL from the guide in the Supabase SQL Editor."
+    />
+  ) : busyState === "error" ? (
+    <BookingNotice
+      title="We couldn't load the available times. Please try again."
+      onRetry={() => setBusyRefresh((n) => n + 1)}
+    />
+  ) : busyState === "loading" ? (
+    <div className="flex h-32 items-center justify-center text-cream-100/60">
+      <InlineSpinner /> <span className="ml-3">Loading…</span>
+    </div>
+  ) : null;
 
   function isDateBlocked(d: Date) {
     const ds = toDateString(d);
@@ -323,6 +386,11 @@ export const Booking = forwardRef<BookingHandle>(function Booking(_props, ref) {
                 <div className="flex h-72 items-center justify-center text-cream-100/60">
                   <InlineSpinner /> <span className="ml-3">Loading…</span>
                 </div>
+              ) : metaError ? (
+                <BookingNotice
+                  title="We couldn't load the available times. Please try again."
+                  onRetry={() => setMetaReload((n) => n + 1)}
+                />
               ) : step === 0 ? (
                 <ServiceStep
                   services={services}
@@ -342,6 +410,7 @@ export const Booking = forwardRef<BookingHandle>(function Booking(_props, ref) {
                     setSelectedSlot(null);
                   }}
                   slots={slots}
+                  slotsNotice={slotsNotice}
                   selectedSlot={selectedSlot}
                   onSelectSlot={setSelectedSlot}
                 />
@@ -461,6 +530,7 @@ function DateTimeStep({
   selectedDate,
   onSelectDate,
   slots,
+  slotsNotice,
   selectedSlot,
   onSelectSlot,
 }: {
@@ -469,6 +539,7 @@ function DateTimeStep({
   selectedDate: Date;
   onSelectDate: (d: Date) => void;
   slots: TimeSlot[];
+  slotsNotice: React.ReactNode;
   selectedSlot: TimeSlot | null;
   onSelectSlot: (s: TimeSlot) => void;
 }) {
@@ -518,7 +589,9 @@ function DateTimeStep({
       </div>
 
       <div className="mt-4">
-        {slots.length === 0 ? (
+        {slotsNotice ? (
+          slotsNotice
+        ) : slots.length === 0 ? (
           <div className="rounded-2xl border border-cream-100/10 bg-white/[0.03] p-8 text-center">
             <p className="font-display text-lg text-cream-50">
               No openings on this day.
@@ -549,6 +622,31 @@ function DateTimeStep({
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/* Setup or loading problem, shown where the time slots would be. */
+function BookingNotice({
+  title,
+  detail,
+  onRetry,
+}: {
+  title: string;
+  detail?: string;
+  onRetry?: () => void;
+}) {
+  return (
+    <div className="rounded-2xl border border-cream-100/10 bg-white/[0.03] p-8 text-center">
+      <p className="font-display text-lg text-cream-50">{title}</p>
+      {detail ? (
+        <p className="mt-1 text-sm text-cream-100/55">{detail}</p>
+      ) : null}
+      {onRetry ? (
+        <button onClick={onRetry} className="btn btn-ghost mt-5">
+          Try again
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -662,7 +760,7 @@ function ConfirmationStep({
           icon={<Calendar size={14} />}
           label="Date"
           value={format(
-            new Date(`${appointment.appointment_date}T00:00:00`),
+            parseDateKey(appointment.appointment_date),
             "EEE, MMM d, yyyy",
           )}
         />

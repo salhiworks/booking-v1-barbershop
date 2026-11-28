@@ -11,7 +11,9 @@ import {
 import { format, parseISO } from "date-fns";
 import { supabase } from "@/lib/supabase";
 import type { AppointmentWithService, Service } from "@/lib/types";
-import { formatPrice, formatTimeRangeLabel, toDateString } from "@/lib/utils";
+import { formatPrice, formatTimeRangeLabel } from "@/lib/utils";
+import { useSettings } from "@/hooks/useSettings";
+import { businessToday, dateKey, resolveTimeZone } from "@/lib/businessTime";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { FullScreenLoader } from "@/components/ui/Loader";
 
@@ -19,6 +21,10 @@ export default function Overview() {
   const [loading, setLoading] = useState(true);
   const [appointments, setAppointments] = useState<AppointmentWithService[]>([]);
   const [services, setServices] = useState<Service[]>([]);
+  const { settings } = useSettings();
+  // "Today" is the business's day (device date only if the zone is invalid).
+  const zone = resolveTimeZone(settings);
+  const today = dateKey(zone ? businessToday(zone) : new Date());
 
   useEffect(() => {
     let cancelled = false;
@@ -42,7 +48,6 @@ export default function Overview() {
   }, []);
 
   const stats = useMemo(() => {
-    const today = toDateString(new Date());
     const upcoming = appointments.filter(
       (a) =>
         a.status !== "cancelled" &&
@@ -65,7 +70,7 @@ export default function Overview() {
       projectedRevenue,
       todayList,
     };
-  }, [appointments, services]);
+  }, [appointments, services, today]);
 
   if (loading) return <FullScreenLoader label="Loading workspace" />;
 
@@ -73,7 +78,7 @@ export default function Overview() {
     .filter(
       (a) =>
         a.status !== "cancelled" &&
-        a.appointment_date >= toDateString(new Date()),
+        a.appointment_date >= today,
     )
     .slice(0, 6);
 

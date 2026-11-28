@@ -3,7 +3,8 @@ import { CalendarOff, Plus, Trash2 } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { supabase } from "@/lib/supabase";
 import type { BlockedDate } from "@/lib/types";
-import { toDateString } from "@/lib/utils";
+import { useSettings } from "@/hooks/useSettings";
+import { businessToday, dateKey, resolveTimeZone } from "@/lib/businessTime";
 import { useToast } from "@/context/ToastContext";
 import { FullScreenLoader, InlineSpinner } from "@/components/ui/Loader";
 
@@ -12,7 +13,11 @@ export default function BlockedDatesPage() {
   const [rows, setRows] = useState<BlockedDate[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const [date, setDate] = useState(toDateString(new Date()));
+  const { settings } = useSettings();
+  // Defaults to the business's today (device date only if the zone is invalid).
+  const zone = resolveTimeZone(settings);
+  const [pickedDate, setDate] = useState<string | null>(null);
+  const date = pickedDate ?? dateKey(zone ? businessToday(zone) : new Date());
   const [reason, setReason] = useState("");
   const [adding, setAdding] = useState(false);
 

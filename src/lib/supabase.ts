@@ -18,7 +18,7 @@ function looksLikeRealKey(value: string | undefined) {
 export const isSupabaseConfigured =
   looksLikeRealUrl(rawUrl) && looksLikeRealKey(rawKey);
 
-if (!isSupabaseConfigured) {
+if (!isSupabaseConfigured && import.meta.env.DEV) {
   console.warn(
     "[Shears & Steel] Running in demo mode — no Supabase credentials detected. " +
       "Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env to connect.",
