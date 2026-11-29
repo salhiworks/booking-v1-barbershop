@@ -98,13 +98,14 @@ export default function Login() {
           ) : (
             <form onSubmit={onSubmit} className="mt-10 space-y-5">
               <div>
-                <label className="label">Email</label>
+                <label className="label" htmlFor="login-email">Email</label>
                 <div className="relative">
                   <Mail
                     size={14}
                     className="absolute left-3 top-1/2 -translate-y-1/2 text-cream-100/40"
                   />
                   <input
+                    id="login-email"
                     autoComplete="email"
                     required
                     type="email"
@@ -116,13 +117,14 @@ export default function Login() {
                 </div>
               </div>
               <div>
-                <label className="label">Password</label>
+                <label className="label" htmlFor="login-password">Password</label>
                 <div className="relative">
                   <Lock
                     size={14}
                     className="absolute left-3 top-1/2 -translate-y-1/2 text-cream-100/40"
                   />
                   <input
+                    id="login-password"
                     autoComplete="current-password"
                     required
                     type="password"

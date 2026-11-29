@@ -73,7 +73,8 @@ export const Booking = forwardRef<BookingHandle>(function Booking(_props, ref) {
     "loading" | "ready" | "missing" | "error"
   >(isSupabaseConfigured ? "loading" : "ready");
   const [loadingMeta, setLoadingMeta] = useState(true);
-  const [metaError, setMetaError] = useState(false);
+  // "missing" = the tables don't exist yet (a fresh Supabase project).
+  const [metaError, setMetaError] = useState<false | "missing" | "error">(false);
   const [metaReload, setMetaReload] = useState(0);
 
   const [selectedService, setSelectedService] = useState<Service | null>(null);
@@ -144,7 +145,10 @@ export const Booking = forwardRef<BookingHandle>(function Booking(_props, ref) {
         settingsRes.error
       ) {
         // Never fall back to demo data on a live site.
-        setMetaError(true);
+        const missingTable = [servicesRes, hoursRes, blockedRes, settingsRes].some(
+          (r) => r.error?.code === "PGRST205" || r.error?.code === "42P01",
+        );
+        setMetaError(missingTable ? "missing" : "error");
         setLoadingMeta(false);
         return;
       }
@@ -228,17 +232,21 @@ export const Booking = forwardRef<BookingHandle>(function Booking(_props, ref) {
   // Shown instead of the time slots when they can't be trusted.
   const slotsNotice = !timeZone ? (
     <BookingNotice
-      title="Online booking isn't set up yet."
+      title={
+        settings?.time_zone === undefined
+          ? DATABASE_UPDATE_TITLE
+          : "Online booking isn't set up yet."
+      }
       detail={
         settings?.time_zone === undefined
-          ? "Site owner: run the Full Setup SQL from the guide in the Supabase SQL Editor."
+          ? DATABASE_UPDATE_DETAIL
           : "Site owner: choose your business time zone in the dashboard Settings."
       }
     />
   ) : busyState === "missing" ? (
     <BookingNotice
-      title="Online booking isn't set up yet."
-      detail="Site owner: run the Full Setup SQL from the guide in the Supabase SQL Editor."
+      title={DATABASE_UPDATE_TITLE}
+      detail={DATABASE_UPDATE_DETAIL}
     />
   ) : busyState === "error" ? (
     <BookingNotice
@@ -386,6 +394,11 @@ export const Booking = forwardRef<BookingHandle>(function Booking(_props, ref) {
                 <div className="flex h-72 items-center justify-center text-cream-100/60">
                   <InlineSpinner /> <span className="ml-3">Loading…</span>
                 </div>
+              ) : metaError === "missing" ? (
+                <BookingNotice
+                  title="Online booking isn't set up yet."
+                  detail="Site owner: run the Full Setup SQL from the guide in the Supabase SQL Editor."
+                />
               ) : metaError ? (
                 <BookingNotice
                   title="We couldn't load the available times. Please try again."
@@ -626,6 +639,11 @@ function DateTimeStep({
   );
 }
 
+/* An existing database created with an earlier version of the guide's SQL. */
+const DATABASE_UPDATE_TITLE = "Online booking needs a database update.";
+const DATABASE_UPDATE_DETAIL =
+  'Site owner: this database was set up with an earlier version of the guide. Don\'t run the Full Setup SQL again — it can\'t update existing tables. See "Database setup is out of date" in the project README.';
+
 /* Setup or loading problem, shown where the time slots would be. */
 function BookingNotice({
   title,
@@ -667,13 +685,14 @@ function DetailsStep({
       </p>
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
         <div className="sm:col-span-2">
-          <label className="label">Full name</label>
+          <label className="label" htmlFor="booking-name">Full name</label>
           <div className="relative">
             <User
               size={14}
               className="absolute left-3 top-1/2 -translate-y-1/2 text-cream-100/40"
             />
             <input
+              id="booking-name"
               className="input pl-9"
               placeholder="James Whitman"
               value={form.full_name}
@@ -682,13 +701,14 @@ function DetailsStep({
           </div>
         </div>
         <div>
-          <label className="label">Email</label>
+          <label className="label" htmlFor="booking-email">Email</label>
           <div className="relative">
             <Mail
               size={14}
               className="absolute left-3 top-1/2 -translate-y-1/2 text-cream-100/40"
             />
             <input
+              id="booking-email"
               className="input pl-9"
               type="email"
               placeholder="james@example.com"
@@ -698,13 +718,14 @@ function DetailsStep({
           </div>
         </div>
         <div>
-          <label className="label">Phone</label>
+          <label className="label" htmlFor="booking-phone">Phone</label>
           <div className="relative">
             <Phone
               size={14}
               className="absolute left-3 top-1/2 -translate-y-1/2 text-cream-100/40"
             />
             <input
+              id="booking-phone"
               className="input pl-9"
               placeholder="(555) 010-2233"
               value={form.phone}
@@ -713,8 +734,9 @@ function DetailsStep({
           </div>
         </div>
         <div className="sm:col-span-2">
-          <label className="label">Notes (optional)</label>
+          <label className="label" htmlFor="booking-notes">Notes (optional)</label>
           <textarea
+            id="booking-notes"
             className="input min-h-[110px] resize-none"
             placeholder="Anything we should know about your hair, style, or preferences."
             value={form.notes}
@@ -742,12 +764,11 @@ function ConfirmationStep({
         <Check size={22} strokeWidth={2.4} />
       </div>
       <h3 className="mt-5 font-display text-3xl text-cream-50">
-        Your chair is reserved.
+        Booking request received.
       </h3>
       <p className="mt-2 max-w-md text-cream-100/65 md:max-w-none">
-        We just received your booking and a confirmation email is on its way to{" "}
-        <span className="text-cream-50">{appointment.email}</span>. Reply to
-        that thread if anything changes.
+        Your request is pending confirmation. We&apos;ll confirm by email at{" "}
+        <span className="text-cream-50">{appointment.email}</span> shortly.
       </p>
 
       <div className="mt-7 grid gap-3 rounded-2xl border border-cream-100/12 bg-white/[0.03] p-5 text-left sm:grid-cols-2">
@@ -771,7 +792,7 @@ function ConfirmationStep({
         />
         <SummaryRow
           icon={<User size={14} />}
-          label="Booked under"
+          label="Requested by"
           value={appointment.full_name}
         />
       </div>

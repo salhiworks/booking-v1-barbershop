@@ -311,6 +311,7 @@ export default function ServicesAdmin() {
                   form.is_active ? "bg-bronze-400" : "bg-cream-100/15"
                 }`}
                 type="button"
+                aria-label={form.is_active ? "Hide service" : "Show service"}
               >
                 <span
                   className={`absolute top-0.5 h-5 w-5 rounded-full bg-cream-50 transition ${

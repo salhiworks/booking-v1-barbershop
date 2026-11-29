@@ -1,16 +1,36 @@
 import { useEffect, useState } from "react";
 import { Save, Building2, Mail, MapPin, Phone, Timer } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { timeZoneOptions } from "@/lib/businessTime";
+import { DEFAULT_TIME_ZONE, timeZoneOptions } from "@/lib/businessTime";
 import type { BarbershopSettings } from "@/lib/types";
 import { useToast } from "@/context/ToastContext";
 import { FullScreenLoader, InlineSpinner } from "@/components/ui/Loader";
+
+const TZ_REMINDER_KEY = "bookingV1:tzReminderDismissed";
 
 export default function SettingsPage() {
   const toast = useToast();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [row, setRow] = useState<BarbershopSettings | null>(null);
+  // The saved time zone (not the unsaved select value) drives the reminder.
+  const [savedZone, setSavedZone] = useState<string | null>(null);
+  const [tzReminderDismissed, setTzReminderDismissed] = useState(() => {
+    try {
+      return localStorage.getItem(TZ_REMINDER_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  function dismissTzReminder() {
+    setTzReminderDismissed(true);
+    try {
+      localStorage.setItem(TZ_REMINDER_KEY, "1");
+    } catch {
+      // Storage unavailable: hide it for this visit only.
+    }
+  }
 
   async function load() {
     const { data, error } = await supabase
@@ -33,8 +53,10 @@ export default function SettingsPage() {
         .single();
       if (insErr) toast.error("Couldn't create settings", insErr.message);
       setRow(created ?? null);
+      setSavedZone(created?.time_zone ?? null);
     } else {
       setRow(data);
+      setSavedZone(data.time_zone ?? null);
     }
     setLoading(false);
   }
@@ -72,6 +94,7 @@ export default function SettingsPage() {
       .eq("id", row.id);
     setSaving(false);
     if (error) return toast.error("Couldn't save settings", error.message);
+    setSavedZone(row.time_zone ?? null);
     toast.success("Settings saved", "The public site is up to date.");
   }
 
@@ -172,6 +195,20 @@ export default function SettingsPage() {
             <p className="mt-1.5 text-xs text-cream-100/45">
               Bookings, availability and booking notice use this time zone.
             </p>
+            {savedZone === DEFAULT_TIME_ZONE && !tzReminderDismissed ? (
+              <p className="mt-1.5 text-xs text-cream-100/45">
+                Is this your business&apos;s time zone? The sample setup uses{" "}
+                {DEFAULT_TIME_ZONE}. Choose yours so available times and booking
+                notice are right.{" "}
+                <button
+                  type="button"
+                  onClick={dismissTzReminder}
+                  className="text-bronze-200 hover:text-cream-50"
+                >
+                  It&apos;s correct
+                </button>
+              </p>
+            ) : null}
           </div>
         </div>
 

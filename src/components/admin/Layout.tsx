@@ -120,6 +120,7 @@ function Sidebar({
           <button
             className="rounded-full border border-cream-100/15 bg-white/5 p-1.5 lg:hidden"
             onClick={onCloseMobile}
+            aria-label="Close menu"
           >
             <X size={14} />
           </button>

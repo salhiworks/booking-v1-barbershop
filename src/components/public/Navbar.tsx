@@ -86,6 +86,7 @@ export function Navbar() {
               <button
                 onClick={() => setOpen(false)}
                 className="rounded-full border border-cream-100/15 bg-white/5 p-2 text-cream-100"
+                aria-label="Close menu"
               >
                 <X size={16} />
               </button>
