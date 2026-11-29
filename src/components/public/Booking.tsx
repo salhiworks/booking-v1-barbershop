@@ -681,7 +681,7 @@ function DetailsStep({
     <div>
       <h3 className="font-display text-2xl text-cream-50">Your details</h3>
       <p className="mt-1 text-sm text-cream-100/55">
-        We&apos;ll send your booking confirmation here.
+        We&apos;ll use these details to confirm your request.
       </p>
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
         <div className="sm:col-span-2">
@@ -931,7 +931,7 @@ function Summary({
               disabled={!canAdvance || submitting}
               className="btn btn-primary w-full"
             >
-              {submitting ? <InlineSpinner /> : "Confirm booking"}
+              {submitting ? <InlineSpinner /> : "Request booking"}
             </button>
           ) : (
             <button
