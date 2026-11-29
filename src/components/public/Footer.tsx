@@ -3,6 +3,9 @@ import { Instagram, Mail, MapPin, Phone, Clock3 } from "lucide-react";
 import { BrandMark, Wordmark } from "@/components/ui/Brand";
 import { useSettings } from "@/hooks/useSettings";
 
+// Social profiles: fill in a real URL to show the link (entries without one stay hidden).
+const SOCIAL_LINKS = [{ label: "@shearsandsteel", href: "", icon: Instagram }];
+
 export function Footer() {
   const { settings } = useSettings();
 
@@ -98,15 +101,17 @@ export function Footer() {
               Follow
             </p>
             <ul className="mt-4 space-y-3 text-sm text-cream-100/75">
-              <li>
-                <a
-                  href="#"
-                  className="inline-flex items-center gap-2 hover:text-cream-50"
-                >
-                  <Instagram size={14} className="text-bronze-300" />
-                  @shearsandsteel
-                </a>
-              </li>
+              {SOCIAL_LINKS.filter((s) => s.href).map(({ label, href, icon: Icon }) => (
+                <li key={label}>
+                  <a
+                    href={href}
+                    className="inline-flex items-center gap-2 hover:text-cream-50"
+                  >
+                    <Icon size={14} className="text-bronze-300" />
+                    {label}
+                  </a>
+                </li>
+              ))}
               <li>
                 <Link
                   to="/admin/login"

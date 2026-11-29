@@ -254,8 +254,9 @@ export default function ServicesAdmin() {
       >
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
-            <label className="label">Name</label>
+            <label className="label" htmlFor="service-name">Name</label>
             <input
+              id="service-name"
               className="input"
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -263,8 +264,9 @@ export default function ServicesAdmin() {
             />
           </div>
           <div className="sm:col-span-2">
-            <label className="label">Description</label>
+            <label className="label" htmlFor="service-description">Description</label>
             <textarea
+              id="service-description"
               className="input min-h-[100px] resize-none"
               value={form.description}
               onChange={(e) =>
@@ -274,8 +276,9 @@ export default function ServicesAdmin() {
             />
           </div>
           <div>
-            <label className="label">Duration (minutes)</label>
+            <label className="label" htmlFor="service-duration">Duration (minutes)</label>
             <input
+              id="service-duration"
               type="number"
               min={5}
               step={5}
@@ -290,8 +293,9 @@ export default function ServicesAdmin() {
             />
           </div>
           <div>
-            <label className="label">Price (USD)</label>
+            <label className="label" htmlFor="service-price">Price (USD)</label>
             <input
+              id="service-price"
               type="number"
               min={0}
               step={1}

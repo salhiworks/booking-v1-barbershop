@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Save, Building2, Mail, MapPin, Phone, Timer } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { DEFAULT_TIME_ZONE, timeZoneOptions } from "@/lib/businessTime";
@@ -175,12 +175,13 @@ export default function SettingsPage() {
             hint="Earliest a client can book before a service begins."
           />
           <div>
-            <label className="label">Time Zone</label>
+            <label className="label" htmlFor="settings-time-zone">Time Zone</label>
             <div className="relative">
               <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-cream-100/40">
                 <Timer size={14} />
               </span>
               <select
+                id="settings-time-zone"
                 className="input pl-9"
                 value={row.time_zone ?? ""}
                 onChange={(e) => update("time_zone", e.target.value)}
@@ -281,14 +282,16 @@ function Field({
   colSpan?: 2;
   hint?: string;
 }) {
+  const id = useId();
   return (
     <div className={colSpan === 2 ? "md:col-span-2" : ""}>
-      <label className="label">{label}</label>
+      <label className="label" htmlFor={id}>{label}</label>
       <div className="relative">
         <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-cream-100/40">
           {icon}
         </span>
         <input
+          id={id}
           className="input pl-9"
           value={value}
           placeholder={placeholder}
@@ -319,14 +322,16 @@ function NumberField({
   step?: number;
   hint?: string;
 }) {
+  const id = useId();
   return (
     <div>
-      <label className="label">{label}</label>
+      <label className="label" htmlFor={id}>{label}</label>
       <div className="relative">
         <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-cream-100/40">
           {icon}
         </span>
         <input
+          id={id}
           type="number"
           className="input pl-9"
           value={value}

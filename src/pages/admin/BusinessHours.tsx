@@ -112,8 +112,9 @@ export default function BusinessHoursPage() {
                 </button>
               </div>
               <div className={r.is_open ? "" : "opacity-40"}>
-                <label className="label">Opens</label>
+                <label className="label" htmlFor={`hours-${r.weekday}-opens`}>Opens</label>
                 <input
+                  id={`hours-${r.weekday}-opens`}
                   type="time"
                   className="input"
                   disabled={!r.is_open}
@@ -124,8 +125,9 @@ export default function BusinessHoursPage() {
                 />
               </div>
               <div className={r.is_open ? "" : "opacity-40"}>
-                <label className="label">Closes</label>
+                <label className="label" htmlFor={`hours-${r.weekday}-closes`}>Closes</label>
                 <input
+                  id={`hours-${r.weekday}-closes`}
                   type="time"
                   className="input"
                   disabled={!r.is_open}
