@@ -37,7 +37,7 @@ export function About() {
           <div className="absolute -right-6 bottom-10 hidden w-[58%] overflow-hidden rounded-[24px] border border-cream-100/12 shadow-soft md:block">
             <img
               src={IMAGES.aboutSecondary}
-              alt="Master barber at work"
+              alt="Barber at work"
               className="h-72 w-full object-cover"
               loading="lazy"
             />
@@ -45,10 +45,10 @@ export function About() {
 
           <div className="absolute -left-4 top-10 hidden flex-col gap-1 rounded-2xl border border-cream-100/12 bg-ink-950/85 p-5 backdrop-blur md:flex">
             <p className="text-[11px] uppercase tracking-[0.32em] text-bronze-200">
-              Master Barber
+              Your Barber
             </p>
-            <p className="font-display text-xl text-cream-50">Marcus Holloway</p>
-            <p className="text-xs text-cream-100/55">14 years at the chair</p>
+            <p className="font-display text-xl text-cream-50">One chair, one client</p>
+            <p className="text-xs text-cream-100/55">Cuts, fades &amp; hot shaves</p>
           </div>
         </div>
 
@@ -59,11 +59,10 @@ export function About() {
             <span className="italic text-bronze-300">modern</span> standards.
           </h2>
           <p className="mt-6 max-w-xl text-cream-100/70">
-            We&apos;re a nine-chair barbershop tucked between the print shop and
-            the espresso bar on Oak Street. Our barbers train under the same
-            roof for two years before they ever pick up shears for a paying
-            client. The result is a room of master craftsmen, each working with
-            the same standard.
+            We&apos;re a neighborhood barbershop on Oak Street. Every visit
+            starts with a quick conversation about the cut you want, and every
+            chair works to the same standard — from the first clipper pass to
+            the final hot towel.
           </p>
 
           <div className="mt-10 grid gap-5 sm:grid-cols-3">

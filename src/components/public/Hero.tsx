@@ -24,7 +24,7 @@ export function Hero() {
       <div className="container-px relative mx-auto grid max-w-7xl gap-12 lg:grid-cols-12 lg:gap-8">
         <div className="lg:col-span-7">
           <span className="eyebrow animate-fade-in">
-            Est. 2014 — Brooklyn, NY
+            Neighborhood barbershop — Brooklyn, NY
           </span>
 
           <h1 className="mt-6 font-display text-5xl leading-[0.95] tracking-tightest text-cream-50 md:text-7xl lg:text-[5.6rem] animate-fade-up">
@@ -51,18 +51,18 @@ export function Hero() {
           <div className="mt-14 grid max-w-xl grid-cols-3 gap-6 border-t border-cream-100/10 pt-8 animate-fade-up [animation-delay:280ms]">
             <Stat
               icon={<Star size={14} className="text-bronze-300" />}
-              value="4.9"
-              label="Avg. client rating"
+              value="Online"
+              label="Booking"
             />
             <Stat
               icon={<Scissors size={14} className="text-bronze-300" />}
-              value="12k+"
-              label="Cuts delivered"
+              value="Cuts"
+              label="Precision"
             />
             <Stat
               icon={<Sparkles size={14} className="text-bronze-300" />}
-              value="9"
-              label="Master barbers"
+              value="Shaves"
+              label="Hot towel"
             />
           </div>
         </div>
